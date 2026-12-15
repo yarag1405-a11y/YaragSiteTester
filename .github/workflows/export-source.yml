@@ -14,10 +14,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Upload original project source ZIP
+      - name: Rebuild original source archive
+        run: base64 -d source-for-inspection.b64 > YaragSiteTester_source.zip
+      - name: Upload source archive
         uses: actions/upload-artifact@v4
         with:
           name: YaragSiteTester-source-for-inspection
-          path: YaragSiteTester_source(1).zip
+          path: YaragSiteTester_source.zip
           if-no-files-found: error
           retention-days: 3
