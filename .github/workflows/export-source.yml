@@ -1,0 +1,23 @@
+name: Export Yarag source for inspection
+
+on:
+  push:
+    branches: ["inspect/multisite-source"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Upload original project source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: YaragSiteTester-source-for-inspection
+          path: YaragSiteTester_source(1).zip
+          if-no-files-found: error
+          retention-days: 3
