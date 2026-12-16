@@ -36,6 +36,7 @@ private data class ScMetric(
     val ctr: Double, val position: Double
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchConsoleScreen(
     activity: ComponentActivity,
