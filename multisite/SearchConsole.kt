@@ -27,7 +27,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
-import java.time.LocalDate
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 private const val SEARCH_CONSOLE_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly"
 
@@ -95,7 +97,7 @@ fun SearchConsoleScreen(
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("اتصال حساب گوگل", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                Text(message, color = Muted, fontSize = androidx.compose.ui.unit.sp(12))
+                Text(message, color = Muted, fontSize = 12.sp)
                 Button(
                     onClick = {
                         message = "در انتظار تأیید گوگل..."
@@ -177,13 +179,13 @@ fun SearchConsoleScreen(
                         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(row.query, color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                Text("کلیک: ${row.clicks.toInt()}  •  نمایش: ${row.impressions.toInt()}  •  CTR: ${"%.1f".format(row.ctr * 100)}٪  •  میانگین جایگاه: ${"%.1f".format(row.position)}", color = Muted, fontSize = androidx.compose.ui.unit.sp(11))
+                                Text("کلیک: ${row.clicks.toInt()}  •  نمایش: ${row.impressions.toInt()}  •  CTR: ${"%.1f".format(row.ctr * 100)}٪  •  میانگین جایگاه: ${"%.1f".format(row.position)}", color = Muted, fontSize = 11.sp)
                             }
                         }
                     }
                 }
             }
-            Text("بازه گزارش: ۲۸ روز کامل اخیر؛ جایگاه، میانگین عملکرد جستجو است و ممکن است با توجه به زمان، مکان و دستگاه متفاوت باشد.", color = Muted, fontSize = androidx.compose.ui.unit.sp(10))
+            Text("بازه گزارش: ۲۸ روز کامل اخیر؛ جایگاه، میانگین عملکرد جستجو است و ممکن است با توجه به زمان، مکان و دستگاه متفاوت باشد.", color = Muted, fontSize = 10.sp)
         }
     }
 }
@@ -197,11 +199,16 @@ private fun fetchSearchConsoleSites(token: String): List<ScProperty> {
 }
 
 private fun querySearchAnalytics(token: String, site: String): List<ScMetric> {
-    val end = LocalDate.now().minusDays(3)
-    val start = end.minusDays(27)
+    // Search Console data may be delayed; request the last 28 complete days
+    // ending three days ago. Calendar keeps compatibility with minSdk 24.
+    val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val endCalendar = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -3) }
+    val startCalendar = (endCalendar.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -27) }
+    val startDate = formatter.format(startCalendar.time)
+    val endDate = formatter.format(endCalendar.time)
     val body = JSONObject()
-        .put("startDate", start.toString())
-        .put("endDate", end.toString())
+        .put("startDate", startDate)
+        .put("endDate", endDate)
         .put("dimensions", org.json.JSONArray().put("query"))
         .put("rowLimit", 1000)
     val encodedSite = URLEncoder.encode(site, "UTF-8")
