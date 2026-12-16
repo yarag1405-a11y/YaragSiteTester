@@ -239,11 +239,6 @@ fun YaragApp() {
                                     unselectedIconColor = Muted, unselectedTextColor = Muted
                                 )
                             )
-                            else -> SearchConsoleScreen(
-                                activity = context as ComponentActivity,
-                                siteUrl = activeSite.url,
-                                keywords = activeSite.keywords
-                            )
                         }
                     }
                 }
@@ -275,6 +270,11 @@ fun YaragApp() {
                                         if (activeSiteId == id) activeSiteId = sites.first().id
                                     }
                                 }
+                            )
+                            else -> SearchConsoleScreen(
+                                activity = context as ComponentActivity,
+                                siteUrl = activeSite.url,
+                                keywords = activeSite.keywords
                             )
                         }
                     }
