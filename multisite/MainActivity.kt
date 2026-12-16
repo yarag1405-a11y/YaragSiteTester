@@ -40,12 +40,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private val Ink = Color(0xFF0A1020)
-private val Panel = Color(0xFF121C31)
-private val Panel2 = Color(0xFF182640)
-private val Mint = Color(0xFF58E0C1)
-private val Cyan = Color(0xFF63B8FF)
-private val Muted = Color(0xFF91A2BC)
+val Ink = Color(0xFF0A1020)
+val Panel = Color(0xFF121C31)
+val Panel2 = Color(0xFF182640)
+val Mint = Color(0xFF58E0C1)
+val Cyan = Color(0xFF63B8FF)
+val Muted = Color(0xFF91A2BC)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -225,8 +225,8 @@ fun YaragApp() {
                 containerColor = Ink,
                 bottomBar = {
                     NavigationBar(containerColor = Color(0xFF0E1729), contentColor = Color.White) {
-                        val labels = listOf("خانه", "کلمات", "تحلیل", "سایت‌ها")
-                        val icons = listOf(Icons.Rounded.Dashboard, Icons.Rounded.Key, Icons.Rounded.Search, Icons.Rounded.Settings)
+                        val labels = listOf("خانه", "کلمات", "تحلیل", "سایت‌ها", "رتبه گوگل")
+                        val icons = listOf(Icons.Rounded.Dashboard, Icons.Rounded.Key, Icons.Rounded.Search, Icons.Rounded.Settings, Icons.Rounded.CloudSync)
                         labels.forEachIndexed { index, label ->
                             NavigationBarItem(
                                 selected = tab == index,
@@ -254,7 +254,7 @@ fun YaragApp() {
                                 onSearch = { openGoogleSearch(context, it) }
                             )
                             2 -> AuditScreen(activeSite.lastAudit, busy, error, onScan = { startAudit(activeSite.url) })
-                            else -> SiteManagerScreen(
+                            3 -> SiteManagerScreen(
                                 sites = sites,
                                 activeId = activeSiteId,
                                 onSelect = { activeSiteId = it },
@@ -270,6 +270,11 @@ fun YaragApp() {
                                         if (activeSiteId == id) activeSiteId = sites.first().id
                                     }
                                 }
+                            )
+                            else -> SearchConsoleScreen(
+                                activity = context as ComponentActivity,
+                                siteUrl = activeSite.url,
+                                keywords = activeSite.keywords
                             )
                         }
                     }
@@ -312,7 +317,7 @@ private fun SitePicker(sites: List<SiteProfile>, active: SiteProfile, onSelect: 
 }
 
 @Composable
-private fun PageFrame(content: @Composable ColumnScope.() -> Unit) {
+fun PageFrame(content: @Composable ColumnScope.() -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Ink),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 28.dp),
@@ -576,7 +581,7 @@ private fun SiteDialog(
 }
 
 @Composable
-private fun Header(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+fun Header(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFF183748)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Mint)
@@ -600,7 +605,7 @@ private fun ScoreCard(score: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MetricCard(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
+fun MetricCard(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Icon(icon, null, tint = Cyan, modifier = Modifier.size(19.dp))
@@ -611,7 +616,7 @@ private fun MetricCard(label: String, value: String, icon: androidx.compose.ui.g
 }
 
 @Composable
-private fun InfoPanel(title: String, body: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color) {
+fun InfoPanel(title: String, body: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color) {
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
