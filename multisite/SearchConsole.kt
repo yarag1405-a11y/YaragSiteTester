@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
@@ -36,7 +37,6 @@ private data class ScMetric(
     val ctr: Double, val position: Double
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchConsoleScreen(
     activity: ComponentActivity,
@@ -127,24 +127,13 @@ fun SearchConsoleScreen(
 
         if (properties.isNotEmpty()) {
             Text("ویژگی سایت در Search Console", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            var expanded by remember { mutableStateOf(false) }
-            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-                OutlinedTextField(
-                    value = selectedProperty, onValueChange = {}, readOnly = true,
-                    modifier = Modifier.menuAnchor().fillMaxWidth(),
-                    label = { Text("سایت متصل‌شده") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) }
-                )
-                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    properties.forEach { property ->
-                        DropdownMenuItem(text = { Text(property.siteUrl) }, onClick = {
-                            selectedProperty = property.siteUrl
-                            expanded = false
-                            metrics = emptyList()
-                        })
-                    }
-                }
-            }
+            OutlinedTextField(
+                value = selectedProperty,
+                onValueChange = {},
+                readOnly = true,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("سایت متصل‌شده در Search Console") }
+            )
             Button(
                 onClick = {
                     val token = accessToken ?: return@Button
