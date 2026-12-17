@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,7 +50,6 @@ fun SearchConsoleScreen(
     var accessToken by remember { mutableStateOf<String?>(null) }
     var properties by remember { mutableStateOf<List<ScProperty>>(emptyList()) }
     var selectedProperty by remember(siteUrl) { mutableStateOf("") }
-    var propertyManuallySelected by remember(siteUrl) { mutableStateOf(false) }
     var propertyMenuExpanded by remember { mutableStateOf(false) }
     var metrics by remember { mutableStateOf<List<ScMetric>>(emptyList()) }
     var reportLoaded by remember(siteUrl) { mutableStateOf(false) }
@@ -92,7 +92,6 @@ fun SearchConsoleScreen(
                 properties = result
                 val matched = result.firstOrNull { propertyMatchesSite(it.siteUrl, siteUrl) }
                 selectedProperty = matched?.siteUrl.orEmpty()
-                propertyManuallySelected = false
                 metrics = emptyList()
                 reportLoaded = false
                 message = when {
@@ -113,7 +112,6 @@ fun SearchConsoleScreen(
     LaunchedEffect(accessToken, siteUrl) {
         properties = emptyList()
         selectedProperty = ""
-        propertyManuallySelected = false
         metrics = emptyList()
         reportLoaded = false
         val token = accessToken?.takeIf { it.isNotBlank() }
@@ -183,7 +181,6 @@ fun SearchConsoleScreen(
                             text = { Text(property.siteUrl) },
                             onClick = {
                                 selectedProperty = property.siteUrl
-                                propertyManuallySelected = true
                                 propertyMenuExpanded = false
                                 metrics = emptyList()
                                 reportLoaded = false
