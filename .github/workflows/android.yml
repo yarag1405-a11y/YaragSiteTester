@@ -30,9 +30,15 @@ jobs:
           if [ -f "multisite/SearchConsole.kt" ]; then
             cp "multisite/SearchConsole.kt" "app/src/main/java/ir/yarag/sitetester/SearchConsole.kt"
           fi
+      - name: Inspect Google authorization callback
+        run: |
+          echo "=== Google authorization callback source ==="
+          grep -R -n -E -C 18 'AuthorizationClient|StartIntentSenderForResult|دسترسی لغو شد|authorize\\(' app/src/main/java || true
+          echo "=== Google authentication dependencies ==="
+          grep -n -E 'play-services-auth|googleid' app/build.gradle.kts || true
       - name: Ensure internet permission
         run: |
-          python3 -c 'from pathlib import Path; p=Path("app/src/main/AndroidManifest.xml"); s=p.read_text(); perm="<uses-permission android:name=\"android.permission.INTERNET\" />"; s=s if perm in s else s.replace("<application", perm+chr(10)+"    <application", 1); p.write_text(s)'
+          python3 -c 'from pathlib import Path; p=Path("app/src/main/AndroidManifest.xml"); s=p.read_text(); perm="<uses-permission android:name=\\"android.permission.INTERNET\\" />"; s=s if perm in s else s.replace("<application", perm+chr(10)+"    <application", 1); p.write_text(s)'
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
