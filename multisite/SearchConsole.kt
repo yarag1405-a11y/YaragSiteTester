@@ -1,18 +1,14 @@
 package ir.yarag.sitetester
 
-import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -34,348 +30,197 @@ import java.util.Calendar
 import java.util.Locale
 
 private const val SEARCH_CONSOLE_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly"
-
 private data class ScProperty(val siteUrl: String)
-private data class ScMetric(
-    val query: String, val clicks: Double, val impressions: Double,
-    val ctr: Double, val position: Double
-)
+private data class ScMetric(val query: String, val clicks: Double, val impressions: Double, val ctr: Double, val position: Double)
+private data class ScTotals(val clicks: Double, val impressions: Double, val ctr: Double, val position: Double)
+private data class ScReport(val totals: ScTotals, val queries: List<ScMetric>, val startDate: String, val endDate: String)
 
 @Composable
-fun SearchConsoleScreen(
-    activity: ComponentActivity,
-    siteUrl: String,
-    keywords: List<String>
-) {
+fun SearchConsoleScreen(activity: ComponentActivity, siteUrl: String, keywords: List<String>) {
     var accessToken by remember { mutableStateOf<String?>(null) }
     var properties by remember { mutableStateOf<List<ScProperty>>(emptyList()) }
     var selectedProperty by remember(siteUrl) { mutableStateOf("") }
-    var propertyMenuExpanded by remember { mutableStateOf(false) }
-    var metrics by remember { mutableStateOf<List<ScMetric>>(emptyList()) }
-    var reportLoaded by remember(siteUrl) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<ScReport?>(null) }
+    var days by remember { mutableIntStateOf(28) }
+    var loaded by remember(siteUrl) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("برای دریافت آمار واقعی، حساب گوگل را متصل کن.") }
     val scope = rememberCoroutineScope()
 
-    val resolutionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.data != null) {
-            try {
-                val auth = Identity.getAuthorizationClient(activity)
-                    .getAuthorizationResultFromIntent(result.data!!)
-                val token = auth.accessToken
-                if (!token.isNullOrBlank()) {
-                    accessToken = token
-                    message = "مجوز گوگل دریافت شد؛ در حال خواندن سایت‌ها..."
-                } else {
-                    message = "گوگل صفحه مجوز را بست، اما توکن دسترسی برنگرداند. دوباره اتصال را انجام بده."
-                }
-            } catch (e: Exception) {
-                val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                message = "دریافت نتیجه مجوز گوگل ناموفق بود: $detail"
-            }
-        } else {
-            message = if (result.resultCode == android.app.Activity.RESULT_CANCELED) {
-                "فرایند مجوز گوگل بدون تأیید کامل شد یا صفحه مجوز بسته شد. برای ادامه دوباره اتصال را بزن."
-            } else {
-                "گوگل پاسخ مجوز را برنگرداند (کد ${result.resultCode}). دوباره تلاش کن."
-            }
-        }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.data != null) try {
+            val auth = Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(result.data!!)
+            if (!auth.accessToken.isNullOrBlank()) { accessToken = auth.accessToken; message = "مجوز دریافت شد؛ سایت‌ها در حال بارگذاری‌اند." }
+            else message = "گوگل توکن دسترسی برنگرداند."
+        } catch (e: Exception) { message = "خطای مجوز: ${e.localizedMessage ?: e.javaClass.simpleName}" }
+        else message = "نتیجه مجوز دریافت نشد (کد ${result.resultCode})."
     }
 
     fun loadProperties(token: String) {
         loading = true
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { fetchSearchConsoleSites(token) }
-                properties = result
-                val matched = result.firstOrNull { propertyMatchesSite(it.siteUrl, siteUrl) }
-                selectedProperty = matched?.siteUrl.orEmpty()
-                metrics = emptyList()
-                reportLoaded = false
+                properties = withContext(Dispatchers.IO) { fetchSearchConsoleSites(token) }
+                selectedProperty = properties.firstOrNull { propertyMatchesSite(it.siteUrl, siteUrl) }?.siteUrl.orEmpty()
+                report = null; loaded = false
                 message = when {
-                    result.isEmpty() ->
-                        "اتصال برقرار شد، اما هیچ سایتی برای این حساب در Search Console پیدا نشد. دسترسی حساب و مالکیت سایت را بررسی کن."
-                    matched == null ->
-                        "اتصال گوگل موفق بود و ${result.size} سایت پیدا شد، اما دامنه ${siteUrl} تطبیق خودکار نداشت. سایت درست را از فهرست انتخاب کن."
-                    else ->
-                        "اتصال موفق؛ سایت مرتبط با ${siteUrl} انتخاب شد."
+                    properties.isEmpty() -> "اتصال برقرار شد، اما هیچ Property برای این حساب پیدا نشد."
+                    selectedProperty.isBlank() -> "${properties.size} سایت پیدا شد؛ Property یاراگ را از فهرست انتخاب کن."
+                    else -> "اتصال موفق؛ Property سایت انتخاب شد."
                 }
-            } catch (e: Exception) {
-                message = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "دریافت فهرست سایت‌های Search Console ناموفق بود."
-            } finally { loading = false }
+            } catch (e: Exception) { message = e.localizedMessage ?: "دریافت سایت‌ها ناموفق بود." }
+            finally { loading = false }
         }
     }
 
     LaunchedEffect(accessToken, siteUrl) {
-        properties = emptyList()
-        selectedProperty = ""
-        metrics = emptyList()
-        reportLoaded = false
-        val token = accessToken?.takeIf { it.isNotBlank() }
-        if (token != null) loadProperties(token)
+        properties = emptyList(); selectedProperty = ""; report = null; loaded = false
+        accessToken?.takeIf(String::isNotBlank)?.let(::loadProperties)
     }
 
     PageFrame {
-        Header("رتبه واقعی گوگل", "گزارش مستقیم از Google Search Console", Icons.Rounded.CloudSync)
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)) {
+        Header("رتبه واقعی گوگل", "گزارش مستقیم Google Search Console", Icons.Rounded.CloudSync)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("اتصال حساب گوگل", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("اتصال حساب گوگل", color = Color.White)
                 Text(message, color = Muted, fontSize = 12.sp)
-                Button(
-                    onClick = {
-                        message = "در انتظار تأیید گوگل..."
-                        val request = AuthorizationRequest.builder()
-                            .setRequestedScopes(listOf(Scope(SEARCH_CONSOLE_SCOPE)))
-                            .build()
-                        Identity.getAuthorizationClient(activity).authorize(request)
-                            .addOnSuccessListener { auth ->
-                                if (auth.hasResolution()) {
-                                    try {
-                                        resolutionLauncher.launch(
-                                            IntentSenderRequest.Builder(auth.pendingIntent!!.intentSender).build()
-                                        )
-                                    } catch (e: Exception) {
-                                        message = e.localizedMessage ?: "بازکردن صفحه مجوز ناموفق بود."
-                                    }
-                                } else if (!auth.accessToken.isNullOrBlank()) {
-                                    accessToken = auth.accessToken
-                                    message = "مجوز گوگل دریافت شد؛ در حال خواندن سایت‌ها..."
-                                } else {
-                                    message = "گوگل مجوز را بدون توکن دسترسی برگرداند. دوباره اتصال را انجام بده."
-                                }
-                            }
-                            .addOnFailureListener { e -> message = e.localizedMessage ?: "اتصال گوگل ناموفق بود." }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !loading,
-                    colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
-                ) { Text(if (accessToken == null) "اتصال به Google Search Console" else "اتصال مجدد حساب گوگل") }
+                Button(onClick = {
+                    message = "در انتظار تأیید گوگل..."
+                    val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SEARCH_CONSOLE_SCOPE))).build()
+                    Identity.getAuthorizationClient(activity).authorize(request)
+                        .addOnSuccessListener { auth ->
+                            if (auth.hasResolution()) try {
+                                launcher.launch(IntentSenderRequest.Builder(auth.pendingIntent!!.intentSender).build())
+                            } catch (e: Exception) { message = e.localizedMessage ?: "بازکردن مجوز ناموفق بود." }
+                            else if (!auth.accessToken.isNullOrBlank()) { accessToken = auth.accessToken; message = "مجوز دریافت شد." }
+                            else message = "گوگل توکن دسترسی برنگرداند."
+                        }
+                        .addOnFailureListener { e -> message = e.localizedMessage ?: "اتصال گوگل ناموفق بود." }
+                }, modifier = Modifier.fillMaxWidth(), enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) {
+                    Text(if (accessToken == null) "اتصال به Google Search Console" else "اتصال مجدد حساب گوگل")
+                }
             }
         }
-
         if (properties.isNotEmpty()) {
-            Text("ویژگی سایت در Search Console", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             Box {
-                OutlinedButton(
-                    onClick = { propertyMenuExpanded = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !loading
-                ) {
-                    Text(
-                        selectedProperty.ifBlank { "انتخاب سایت از فهرست Search Console" },
-                        modifier = Modifier.weight(1f),
-                        maxLines = 2
-                    )
-                    Icon(Icons.Rounded.ExpandMore, contentDescription = "انتخاب سایت")
+                OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(selectedProperty.ifBlank { "انتخاب Property سایت" }, modifier = Modifier.weight(1f), maxLines = 2)
+                    Icon(Icons.Rounded.ExpandMore, null)
                 }
-                DropdownMenu(
-                    expanded = propertyMenuExpanded,
-                    onDismissRequest = { propertyMenuExpanded = false },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    properties.forEach { property ->
-                        DropdownMenuItem(
-                            text = { Text(property.siteUrl) },
-                            onClick = {
-                                selectedProperty = property.siteUrl
-                                propertyMenuExpanded = false
-                                metrics = emptyList()
-                                reportLoaded = false
-                                message = "سایت ${property.siteUrl} انتخاب شد؛ گزارش را دریافت کن."
-                            }
-                        )
-                    }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    properties.forEach { p -> DropdownMenuItem(text = { Text(p.siteUrl) }, onClick = {
+                        selectedProperty = p.siteUrl; menu = false; report = null; loaded = false
+                    }) }
                 }
             }
-            if (selectedProperty.isBlank()) {
-                InfoPanel(
-                    "انتخاب سایت ضروری است",
-                    "دامنه این پروفایل به‌طور خودکار با سایت‌های گوگل تطبیق پیدا نکرد. از فهرست بالا دقیقاً همان Property مربوط به سایت را انتخاب کن تا آمار دامنه دیگری نمایش داده نشود.",
-                    Icons.Rounded.Key, Cyan
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = days == 28, onClick = { days = 28; report = null; loaded = false }, label = { Text("۲۸ روز") })
+                FilterChip(selected = days == 90, onClick = { days = 90; report = null; loaded = false }, label = { Text("۹۰ روز") })
             }
-            Button(
-                onClick = {
-                    val token = accessToken ?: return@Button
-                    loading = true
-                    message = "در حال دریافت داده‌های گوگل..."
-                    scope.launch {
-                        try {
-                            metrics = withContext(Dispatchers.IO) {
-                                querySearchAnalytics(token, selectedProperty)
-                            }
-                            reportLoaded = true
-                            message = if (metrics.isEmpty()) "درخواست موفق بود، اما برای این بازه ردیفی برنگشت."
-                                else "گزارش واقعی دریافت شد؛ ${metrics.size} عبارت جستجو."
-                        } catch (e: Exception) {
-                            message = e.localizedMessage ?: "دریافت گزارش ناموفق بود."
-                        } finally { loading = false }
-                    }
-                },
-                enabled = !loading && selectedProperty.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
-            ) {
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), color = Ink)
-                else Icon(Icons.Rounded.CloudSync, null)
-                Spacer(Modifier.width(8.dp))
-                Text("دریافت رتبه و آمار ۲۸ روز اخیر")
+            Button(onClick = {
+                val token = accessToken ?: return@Button
+                loading = true; message = "در حال دریافت آمار کل سایت و کلمات جستجو..."
+                scope.launch {
+                    try {
+                        report = withContext(Dispatchers.IO) { querySearchAnalytics(token, selectedProperty, days) }
+                        loaded = true
+                        message = "گزارش آماده شد؛ ${report?.queries?.size ?: 0} عبارت قابل‌نمایش."
+                    } catch (e: Exception) { message = e.localizedMessage ?: "دریافت گزارش ناموفق بود." }
+                    finally { loading = false }
+                }
+            }, enabled = !loading && selectedProperty.isNotBlank(), modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) {
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp), color = Ink) else Icon(Icons.Rounded.CloudSync, null)
+                Spacer(Modifier.width(8.dp)); Text("دریافت گزارش ${days} روز اخیر")
             }
-            if (reportLoaded && metrics.isEmpty()) {
-                InfoPanel(
-                    "برای این بازه ردیفی گزارش نشد",
-                    "اتصال و دسترسی برقرار است، اما Search Console برای این Property در بازه انتخابی عبارت قابل‌نمایشی برنگردانده است. ممکن است سایت هنوز داده کافی نداشته باشد یا داده‌ها با تأخیر آماده شوند.",
-                    Icons.Rounded.Info, Cyan
-                )
+        }
+        val data = report
+        if (loaded && data != null) {
+            Text("آمار کل سایت (مستقل از جدول کلمات)", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricCard("کل کلیک‌ها", data.totals.clicks.toLong().toString(), Icons.Rounded.Key, Modifier.weight(1f))
+                MetricCard("کل نمایش‌ها", data.totals.impressions.toLong().toString(), Icons.Rounded.CloudSync, Modifier.weight(1f))
             }
-            if (metrics.isNotEmpty()) {
-                val matchedKeywords = keywords.filter { keyword ->
-                    metrics.any { row -> row.query.trim().equals(keyword.trim(), ignoreCase = true) }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MetricCard(
-                        "کلیک عبارات دریافتی",
-                        metrics.sumOf { it.clicks }.toInt().toString(),
-                        Icons.Rounded.Key,
-                        Modifier.weight(1f)
-                    )
-                    MetricCard(
-                        "نمایش عبارات دریافتی",
-                        metrics.sumOf { it.impressions }.toInt().toString(),
-                        Icons.Rounded.CloudSync,
-                        Modifier.weight(1f)
-                    )
-                }
-                if (keywords.isNotEmpty()) {
-                    InfoPanel(
-                        "کلمات پیگیری‌شده",
-                        "${matchedKeywords.size} از ${keywords.size} عبارت ذخیره‌شده در داده‌های این بازه پیدا شد. عبارت‌های بدون ردیف، در گزارش دریافتی گوگل موجود نیستند؛ ممکن است نمایش آن‌ها کم یا صفر باشد.",
-                        Icons.Rounded.Key, Cyan
-                    )
-                }
-                Text(
-                    "عبارت‌های جستجوی گزارش‌شده در Google Search Console",
-                    color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                )
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.heightIn(max = 520.dp)
-                ) {
-                    items(metrics) { row ->
-                        val isTracked = keywords.any {
-                            it.trim().equals(row.query.trim(), ignoreCase = true)
-                        }
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Panel),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text(
-                                    row.query,
-                                    color = if (isTracked) Mint else Color.White,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                                )
-                                Text(
-                                    "کلیک: ${row.clicks.toInt()}  •  نمایش: ${row.impressions.toInt()}  •  CTR: ${"%.1f".format(row.ctr * 100)}٪  •  میانگین جایگاه: ${"%.1f".format(row.position)}",
-                                    color = Muted, fontSize = 11.sp
-                                )
-                                if (isTracked) Text("کلمه ثبت‌شده برای پیگیری", color = Mint, fontSize = 10.sp)
-                            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricCard("CTR کل", "${"%.2f".format(Locale.US, data.totals.ctr * 100)}٪", Icons.Rounded.Info, Modifier.weight(1f))
+                MetricCard("میانگین جایگاه", "%.1f".format(Locale.US, data.totals.position), Icons.Rounded.Info, Modifier.weight(1f))
+            }
+            InfoPanel("بازه گزارش", "${data.startDate} تا ${data.endDate}. کلیک کل از گزارش بدون بُعد گرفته می‌شود؛ جمع عبارت‌های جدول ممکن است کمتر باشد، چون گوگل بعضی جستجوها را به دلایل حریم خصوصی پنهان می‌کند.", Icons.Rounded.Info, Cyan)
+            val tracked = keywords.map(::normalizeQuery)
+            val matches = data.queries.count { normalizeQuery(it.query) in tracked }
+            if (keywords.isNotEmpty()) InfoPanel("کلمات پیگیری‌شده", "$matches از ${keywords.size} کلمه ذخیره‌شده در جدول قابل‌نمایش پیدا شد. نبودن عبارت به معنی رتبه صفر قطعی نیست.", Icons.Rounded.Key, Cyan)
+            Text("عبارت‌های واقعی گوگل (${data.queries.size})", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            if (data.queries.isEmpty()) InfoPanel("عبارت قابل‌نمایش نیست", "آمار کل سایت بالا دریافت شده، اما گوگل برای این بازه عبارتی را در جدول نشان نداده است.", Icons.Rounded.Info, Cyan)
+            else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 560.dp)) {
+                items(data.queries) { row ->
+                    val isTracked = normalizeQuery(row.query) in tracked
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(row.query, color = if (isTracked) Mint else Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("کلیک: ${row.clicks.toLong()} • نمایش: ${row.impressions.toLong()} • CTR: ${"%.2f".format(Locale.US, row.ctr * 100)}٪ • میانگین جایگاه: ${"%.1f".format(Locale.US, row.position)}", color = Muted, fontSize = 11.sp)
+                            if (isTracked) Text("کلمه پیگیری‌شده", color = Mint, fontSize = 10.sp)
                         }
                     }
                 }
             }
-            Text("بازه گزارش: ۲۸ روز کامل اخیر. «میانگین جایگاه» شاخص تجمیعی Search Console است؛ رتبه ثابت و لحظه‌ای برای همه کاربران نیست و با مکان، دستگاه و جستجو تغییر می‌کند.", color = Muted, fontSize = 10.sp)
+            Text("میانگین جایگاه، رتبه لحظه‌ای یا ثابت نیست.", color = Muted, fontSize = 10.sp)
         }
     }
 }
 
-private fun propertyMatchesSite(property: String, configuredSite: String): Boolean {
-    fun hostOf(value: String): String? {
-        val raw = value.trim()
-        val candidate = if (raw.startsWith("sc-domain:", ignoreCase = true)) raw.substringAfter(':') else raw
-        val host = runCatching {
-            URL(if (candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) candidate else "https://$candidate").host
-        }.getOrNull()
-        return host?.lowercase(Locale.ROOT)?.removePrefix("www.")?.trimEnd('.')
-    }
+private fun normalizeQuery(value: String) = value.trim().replace('ي','ی').replace('ك','ک').replace(Regex("\\s+")," ").lowercase(Locale.ROOT)
 
-    val propertyHost = hostOf(property) ?: return false
-    val configuredHost = hostOf(configuredSite) ?: return false
-    return if (property.startsWith("sc-domain:", ignoreCase = true)) {
-        configuredHost == propertyHost || configuredHost.endsWith(".$propertyHost")
-    } else {
-        configuredHost == propertyHost
+private fun propertyMatchesSite(property: String, configuredSite: String): Boolean {
+    fun host(value: String): String? {
+        val raw = value.trim().let { if (it.startsWith("sc-domain:", true)) it.substringAfter(':') else it }
+        return runCatching { URL(if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "https://$raw").host.lowercase(Locale.ROOT).removePrefix("www.").trimEnd('.') }.getOrNull()
     }
+    val p = host(property) ?: return false; val c = host(configuredSite) ?: return false
+    return if (property.startsWith("sc-domain:", true)) c == p || c.endsWith(".$p") else c == p
 }
 
 private fun fetchSearchConsoleSites(token: String): List<ScProperty> {
-    val json = googleRequest("https://www.googleapis.com/webmasters/v3/sites", token, null)
-    val array = json.optJSONArray("siteEntry") ?: return emptyList()
-    return (0 until array.length()).mapNotNull { i ->
-        array.optJSONObject(i)?.optString("siteUrl")?.takeIf { it.isNotBlank() }?.let(::ScProperty)
-    }
+    val a = googleRequest("https://www.googleapis.com/webmasters/v3/sites", token, null).optJSONArray("siteEntry") ?: return emptyList()
+    return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("siteUrl")?.takeIf(String::isNotBlank)?.let(::ScProperty) }
 }
 
-private fun querySearchAnalytics(token: String, site: String): List<ScMetric> {
-    // Search Console data may be delayed; request the last 28 complete days
-    // ending three days ago. Calendar keeps compatibility with minSdk 24.
-    val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    val endCalendar = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -3) }
-    val startCalendar = (endCalendar.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -27) }
-    val startDate = formatter.format(startCalendar.time)
-    val endDate = formatter.format(endCalendar.time)
-    val body = JSONObject()
-        .put("startDate", startDate)
-        .put("endDate", endDate)
-        .put("dimensions", org.json.JSONArray().put("query"))
-        .put("rowLimit", 1000)
-    val encodedSite = URLEncoder.encode(site, "UTF-8")
-    val json = googleRequest(
-        "https://www.googleapis.com/webmasters/v3/sites/$encodedSite/searchAnalytics/query",
-        token, body
-    )
-    val rows = json.optJSONArray("rows") ?: return emptyList()
-    return (0 until rows.length()).mapNotNull { i ->
+private fun querySearchAnalytics(token: String, site: String, days: Int): ScReport {
+    val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val end = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -3) }
+    val start = (end.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -(days - 1)) }
+    val startDate = fmt.format(start.time); val endDate = fmt.format(end.time)
+    val endpoint = "https://www.googleapis.com/webmasters/v3/sites/${URLEncoder.encode(site, "UTF-8")}/searchAnalytics/query"
+    fun request(withQuery: Boolean): JSONObject {
+        val body = JSONObject().put("startDate", startDate).put("endDate", endDate).put("rowLimit", 25000)
+        if (withQuery) body.put("dimensions", org.json.JSONArray().put("query"))
+        return googleRequest(endpoint, token, body)
+    }
+    val total = request(false).optJSONArray("rows")?.optJSONObject(0)
+    val totals = ScTotals(total?.optDouble("clicks") ?: 0.0, total?.optDouble("impressions") ?: 0.0, total?.optDouble("ctr") ?: 0.0, total?.optDouble("position") ?: 0.0)
+    val rows = request(true).optJSONArray("rows")
+    val queries = if (rows == null) emptyList() else (0 until rows.length()).mapNotNull { i ->
         val row = rows.optJSONObject(i) ?: return@mapNotNull null
         val keys = row.optJSONArray("keys") ?: return@mapNotNull null
-        ScMetric(
-            query = keys.optString(0),
-            clicks = row.optDouble("clicks"),
-            impressions = row.optDouble("impressions"),
-            ctr = row.optDouble("ctr"),
-            position = row.optDouble("position")
-        )
+        ScMetric(keys.optString(0), row.optDouble("clicks"), row.optDouble("impressions"), row.optDouble("ctr"), row.optDouble("position"))
     }
+    return ScReport(totals, queries, startDate, endDate)
 }
 
 private fun googleRequest(endpoint: String, token: String, body: JSONObject?): JSONObject {
-    val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-        requestMethod = if (body == null) "GET" else "POST"
-        connectTimeout = 20000
-        readTimeout = 30000
-        setRequestProperty("Authorization", "Bearer $token")
-        setRequestProperty("Accept", "application/json")
-        if (body != null) {
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        }
+    val c = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        requestMethod = if (body == null) "GET" else "POST"; connectTimeout = 20000; readTimeout = 30000
+        setRequestProperty("Authorization", "Bearer $token"); setRequestProperty("Accept", "application/json")
+        if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8") }
     }
     try {
-        if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        if (body != null) c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = c.responseCode; val stream = if (code in 200..299) c.inputStream else c.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
         if (code !in 200..299) {
             val detail = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()
-            throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "خطای Google API ($code)")
+            throw IllegalStateException("Google API ($code): ${detail?.takeIf(String::isNotBlank) ?: text.take(250)}")
         }
         return JSONObject(text)
-    } finally { connection.disconnect() }
+    } finally { c.disconnect() }
 }
