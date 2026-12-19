@@ -225,8 +225,8 @@ fun YaragApp() {
                 containerColor = Ink,
                 bottomBar = {
                     NavigationBar(containerColor = Color(0xFF0E1729), contentColor = Color.White) {
-                        val labels = listOf("خانه", "کلمات", "تحلیل", "سایت‌ها", "رتبه گوگل")
-                        val icons = listOf(Icons.Rounded.Dashboard, Icons.Rounded.Key, Icons.Rounded.Search, Icons.Rounded.Settings, Icons.Rounded.CloudSync)
+                        val labels = listOf("خانه", "کلمات", "تحلیل", "خزش", "سایت‌ها", "رتبه گوگل")
+                        val icons = listOf(Icons.Rounded.Dashboard, Icons.Rounded.Key, Icons.Rounded.Search, Icons.Rounded.Radar, Icons.Rounded.Settings, Icons.Rounded.CloudSync)
                         labels.forEachIndexed { index, label ->
                             NavigationBarItem(
                                 selected = tab == index,
@@ -254,7 +254,12 @@ fun YaragApp() {
                                 onSearch = { openGoogleSearch(context, it) }
                             )
                             2 -> AuditScreen(activeSite.lastAudit, busy, error, onScan = { startAudit(activeSite.url) })
-                            3 -> SiteManagerScreen(
+                            3 -> CrawlScreen(
+                                siteId = activeSite.id,
+                                siteName = activeSite.name,
+                                siteUrl = activeSite.url
+                            )
+                            4 -> SiteManagerScreen(
                                 sites = sites,
                                 activeId = activeSiteId,
                                 onSelect = { activeSiteId = it },
