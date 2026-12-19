@@ -12,8 +12,8 @@ android {
         applicationId = "ir.yarag.sitetester"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "3.2.1"
+        versionCode = 10
+        versionName = "3.3.0"
     }
 
     // Always sign CI debug APKs with the same registered certificate.
