@@ -100,6 +100,25 @@ fun SearchConsoleScreen(activity: ComponentActivity, siteUrl: String, keywords: 
                 }, modifier = Modifier.fillMaxWidth(), enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) {
                     Text(if (accessToken == null) "اتصال به Google Search Console" else "اتصال مجدد حساب گوگل")
                 }
+                OutlinedButton(
+                    onClick = {
+                        loading = true
+                        message = "در حال آزمایش مسیر ارتباط با API گوگل..."
+                        scope.launch {
+                            try {
+                                message = withContext(Dispatchers.IO) { probeSearchConsoleEndpoint() }
+                            } catch (e: Exception) {
+                                message = "آزمایش ارتباط ناموفق بود: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    },
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("آزمایش ارتباط با API گوگل")
+                }
             }
         }
         if (properties.isNotEmpty()) {
@@ -207,20 +226,81 @@ private fun querySearchAnalytics(token: String, site: String, days: Int): ScRepo
     return ScReport(totals, queries, startDate, endDate)
 }
 
+private fun probeSearchConsoleEndpoint(): String {
+    val c = (URL("https://www.googleapis.com/webmasters/v3/sites").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 15000
+        readTimeout = 15000
+        instanceFollowRedirects = true
+        useCaches = false
+        setRequestProperty("Accept", "application/json")
+        setRequestProperty("User-Agent", "YaragSiteTester/3.2.1 Android")
+    }
+    try {
+        val code = c.responseCode
+        val contentType = c.getHeaderField("Content-Type").orEmpty()
+        val stream = if (code in 200..299) c.inputStream else c.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code == 401) {
+            return "ارتباط گوشی با Search Console API برقرار است. پاسخ 401 در این آزمایش طبیعی است، چون بدون ورود حساب انجام شد. حالا باید مجوز حساب و تنظیمات پروژه گوگل بررسی شود."
+        }
+        if (code == 403 && contentType.contains("html", true)) {
+            return "مسیر درخواست تا Google API با 403 و صفحه HTML مسدود شده است؛ این پاسخ خطای استاندارد JSON مربوط به مجوز Search Console نیست. شبکه اینترنت، VPN یا محدودیت دسترسی سرویس گوگل را بررسی کن و همین آزمایش را با اینترنت دیگری تکرار کن."
+        }
+        val apiError = runCatching { JSONObject(text).optJSONObject("error") }.getOrNull()
+        val detail = apiError?.optString("message")?.takeIf { it.isNotBlank() && it != "null" }
+        return when {
+            code in 200..299 -> "ارتباط با Google API برقرار است (HTTP $code)."
+            code == 403 -> "ارتباط با سرویس برقرار است، اما API درخواست ناشناس را رد کرد (HTTP 403). پاسخ: ${detail ?: "جزئیات JSON موجود نیست"}"
+            else -> "پاسخ آزمایش Google API: HTTP $code، نوع محتوا: ${contentType.ifBlank { "نامشخص" }}. ${detail.orEmpty()}"
+        }
+    } finally {
+        c.disconnect()
+    }
+}
+
 private fun googleRequest(endpoint: String, token: String, body: JSONObject?): JSONObject {
     val c = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-        requestMethod = if (body == null) "GET" else "POST"; connectTimeout = 20000; readTimeout = 30000
-        setRequestProperty("Authorization", "Bearer $token"); setRequestProperty("Accept", "application/json")
-        if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8") }
+        requestMethod = if (body == null) "GET" else "POST"
+        connectTimeout = 20000
+        readTimeout = 30000
+        instanceFollowRedirects = true
+        useCaches = false
+        setRequestProperty("Authorization", "Bearer $token")
+        setRequestProperty("Accept", "application/json")
+        setRequestProperty("User-Agent", "YaragSiteTester/3.2.1 Android")
+        if (body != null) {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
     }
     try {
         if (body != null) c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-        val code = c.responseCode; val stream = if (code in 200..299) c.inputStream else c.errorStream
+        val code = c.responseCode
+        val contentType = c.getHeaderField("Content-Type").orEmpty()
+        val stream = if (code in 200..299) c.inputStream else c.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
         if (code !in 200..299) {
-            val detail = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()
-            throw IllegalStateException("Google API ($code): ${detail?.takeIf(String::isNotBlank) ?: text.take(250)}")
+            val errorObject = runCatching { JSONObject(text).optJSONObject("error") }.getOrNull()
+            val detail = errorObject?.optString("message")?.takeIf { it.isNotBlank() && it != "null" }
+            val reason = errorObject?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason").orEmpty()
+            val friendly = when {
+                code == 401 -> "توکن گوگل معتبر یا فعال نیست؛ دوباره حساب را متصل کن."
+                code == 403 && contentType.contains("html", true) ->
+                    "گوگل به‌جای پاسخ JSON یک صفحه HTML با دسترسی ممنوع فرستاد. این معمولاً نشان‌دهنده مسدود شدن مسیر درخواست در شبکه یا درگاه Google API است، نه خطای عادی مجوز یک Property. دکمه «آزمایش ارتباط با API گوگل» را بزن و در صورت لزوم با اینترنت دیگری امتحان کن."
+                reason.equals("accessNotConfigured", true) || reason.equals("SERVICE_DISABLED", true) ->
+                    "Search Console API در پروژه Google Cloud فعال نیست. آن را در پروژه متصل به همین OAuth فعال کن."
+                reason.equals("insufficientPermissions", true) ->
+                    "حساب گوگل برای این Property دسترسی کافی ندارد یا مجوز خواندن Search Console اعطا نشده است."
+                code == 403 -> detail ?: "درخواست از طرف Google API رد شد؛ دسترسی API و سطح دسترسی حساب را بررسی کن."
+                code == 429 -> "محدودیت تعداد درخواست‌های Google API اعمال شده است؛ کمی بعد دوباره امتحان کن."
+                code >= 500 -> "سرویس گوگل موقتاً خطا داده است؛ کمی بعد دوباره امتحان کن."
+                else -> detail ?: "درخواست Google API ناموفق بود."
+            }
+            throw IllegalStateException("خطای Google API (HTTP $code): $friendly")
         }
         return JSONObject(text)
-    } finally { c.disconnect() }
+    } finally {
+        c.disconnect()
+    }
 }
