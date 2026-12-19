@@ -137,7 +137,7 @@ private fun normalizedInternalUrl(base: String, candidate: String, allowedHosts:
         val resolved = URI(base).resolve(value).normalize()
         val scheme = resolved.scheme?.lowercase(Locale.ROOT) ?: return null
         if (scheme != "http" && scheme != "https") return null
-        val host = resolved.host?.lowercase(Locale.ROOT) ?: return null
+        val host = resolved.host?.lowercase(Locale.ROOT)?.removePrefix("www.") ?: return null
         if (host !in allowedHosts) return null
         val path = resolved.rawPath?.ifBlank { "/" } ?: "/"
         val lowerPath = path.lowercase(Locale.ROOT)
@@ -238,7 +238,8 @@ private suspend fun crawlWebsite(
     seeds.putIfAbsent(home, CrawlSeed(home, ""))
 
     val queue = ArrayDeque<CrawlTask>()
-    seeds.values.forEach { queue.addLast(CrawlTask(it.url, 0, it.hint)) }
+    queue.addLast(CrawlTask(home, 0, ""))
+    seeds.values.filter { it.url != home }.forEach { queue.addLast(CrawlTask(it.url, 0, it.hint)) }
     val queued = seeds.keys.toMutableSet()
     val visited = linkedSetOf<String>()
     val pages = mutableListOf<CrawlPage>()
@@ -290,7 +291,10 @@ private suspend fun crawlWebsite(
                 val images = doc.select("img").size
                 val missingAlt = doc.select("img").count { it.attr("alt").isBlank() }
                 val allLinks = doc.select("a[href]")
-                val internalLinks = allLinks.count { normalizedInternalUrl(finalUrl, it.attr("href"), hosts) != null }
+                val pageHost = runCatching { URL(finalUrl).host.lowercase(Locale.ROOT).removePrefix("www.") }.getOrDefault("")
+                val internalLinks = allLinks.count { anchor ->
+                    runCatching { URI(finalUrl).resolve(anchor.attr("href")).host?.lowercase(Locale.ROOT)?.removePrefix("www.") == pageHost }.getOrDefault(false)
+                }
                 val externalLinks = allLinks.size - internalLinks
                 val type = classifyCrawlPage(finalUrl, doc, task.hint)
                 if (task.depth < 2) {
