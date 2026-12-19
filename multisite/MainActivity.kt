@@ -654,24 +654,67 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
 
 private suspend fun scanSite(raw: String): AuditResult = withContext(Dispatchers.IO) {
     val normalized = cleanUrl(raw)
-    val parsed = URL(normalized)
-    require(parsed.protocol == "https" || parsed.protocol == "http") { "آدرس سایت معتبر نیست." }
-    require(parsed.host.isNotBlank()) { "نام دامنه معتبر نیست." }
-    val doc = Jsoup.connect(normalized)
-        .userAgent("Mozilla/5.0 (compatible; YaragSEOStudio/3.0)")
-        .timeout(20000)
-        .followRedirects(true)
-        .get()
-    val finalUrl = doc.location().ifBlank { normalized }
-    val finalHttps = try { URL(finalUrl).protocol.equals("https", true) } catch (_: Exception) { false }
+    val parsed = runCatching { URL(normalized) }.getOrElse {
+        throw IllegalArgumentException("آدرس واردشده معتبر نیست. نمونه درست: https://yarag.ir")
+    }
+    require(parsed.protocol.equals("https", true) || parsed.protocol.equals("http", true)) {
+        "فقط نشانی‌های http و https قابل بررسی هستند."
+    }
+    require(parsed.host.isNotBlank()) { "نام دامنه در آدرس پیدا نشد." }
+
+    val response = try {
+        Jsoup.connect(normalized)
+            .userAgent("Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7")
+            .timeout(35000)
+            .maxBodySize(5 * 1024 * 1024)
+            .followRedirects(true)
+            .ignoreHttpErrors(true)
+            .ignoreContentType(true)
+            .execute()
+    } catch (e: java.net.UnknownHostException) {
+        throw IllegalStateException("دامنه پیدا نشد (DNS). آدرس سایت و اتصال اینترنت را بررسی کن.")
+    } catch (e: javax.net.ssl.SSLException) {
+        throw IllegalStateException("اتصال امن SSL سایت برقرار نشد. گواهی HTTPS یا زنجیره SSL هاست را بررسی کن.")
+    } catch (e: java.net.SocketTimeoutException) {
+        throw IllegalStateException("پاسخ سایت بیش از ۳۵ ثانیه طول کشید (Timeout).")
+    } catch (e: java.net.ConnectException) {
+        throw IllegalStateException("اتصال به سرور سایت برقرار نشد. فایروال یا وضعیت هاست را بررسی کن.")
+    } catch (e: Exception) {
+        throw IllegalStateException("دریافت صفحه ناموفق بود: ${e.localizedMessage ?: e.javaClass.simpleName}")
+    }
+
+    val status = response.statusCode()
+    val finalUrl = response.url().toString()
+    if (status !in 200..299) {
+        val detail = when (status) {
+            401, 403 -> "سرور یا فایروال دسترسی درخواست اپ را رد کرده است. قانون امنیتی/WAF و لاگ هاست را بررسی کن."
+            404 -> "صفحه اصلی در این نشانی پیدا نشد."
+            429 -> "سرور تعداد درخواست‌ها را محدود کرده است؛ کمی بعد دوباره امتحان کن."
+            in 500..599 -> "سرور سایت خطای داخلی برگرداند."
+            else -> "سرور پاسخ قابل‌قبولی برنگرداند."
+        }
+        throw IllegalStateException("خطای HTTP $status: $detail")
+    }
+
+    val contentType = response.contentType().orEmpty()
+    if (contentType.isNotBlank() && !contentType.contains("html", true) && !contentType.contains("xhtml", true)) {
+        throw IllegalStateException("پاسخ سایت صفحه HTML نیست (نوع محتوا: $contentType).")
+    }
+    val doc = response.parse()
     val title = doc.title().trim()
     val description = doc.selectFirst("meta[name=description]")?.attr("content")?.trim().orEmpty()
     val h1 = doc.selectFirst("h1")?.text()?.trim().orEmpty()
     val visibleText = doc.body()?.text().orEmpty()
+    if (title.isBlank() && visibleText.isBlank()) {
+        throw IllegalStateException("سرور پاسخ داد، اما محتوای قابل‌خواندن صفحه خالی است؛ ممکن است سایت به JavaScript یا تأیید امنیتی نیاز داشته باشد.")
+    }
     val words = visibleText.split(Regex("\\s+")).count(String::isNotBlank)
     val images = doc.select("img").size
     val missingAlt = doc.select("img").count { it.attr("alt").isBlank() }
     val links = doc.select("a[href]").size
+    val finalHttps = runCatching { URL(finalUrl).protocol.equals("https", true) }.getOrDefault(false)
     var score = 0
     if (title.isNotBlank()) score += 15
     if (title.length in 30..60) score += 10
